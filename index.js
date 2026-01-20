@@ -3,95 +3,80 @@ const axios = require('axios');
 const cors = require('cors');
 const app = express();
 
-// Middleware
-app.use(express.json());
-app.use(cors()); // Allow cross-origin requests
+app.use(cors()); // Allow all origins (or restrict to your specific domain)
 
-// CONFIGURATION (The "Hidden" Sources)
+// CONFIGURATION
 const TARGETS = {
     MOBILE: "https://asosintweb.onrender.com/api/mobile-lookup",
     UPI: "https://asosintweb.onrender.com/api/upi-verify"
 };
 
-// SHARED HEADERS (Mimic a real user browser to avoid getting blocked)
+// HEADERS (Stealth Mode)
 const FAKE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36",
     "Referer": "https://asosintweb.onrender.com/services",
-    "Origin": "https://asosintweb.onrender.com",
     "Content-Type": "application/json"
 };
 
 // ---------------------------------------------------------
-// ROUTE 1: UPI VERIFICATION
+// ROUTE 1: UPI VERIFICATION (GET METHOD)
+// Usage: /v1/upi?id=aniket@ybl
 // ---------------------------------------------------------
-app.post('/v1/upi', async (req, res) => {
-    const { upi_id } = req.body;
+app.get('/v1/upi', async (req, res) => {
+    // 1. EXTRACT PARAMETER FROM URL
+    const upi_id = req.query.id; 
     
-    if (!upi_id) return res.status(400).json({ status: false, msg: "Missing upi_id" });
+    if (!upi_id) {
+        return res.status(400).json({ status: false, msg: "Missing parameter: ?id=your@upi" });
+    }
 
     try {
+        // 2. TRANSLATE TO POST (The "Secret" Step)
         const response = await axios.post(TARGETS.UPI, { upi_id }, { headers: FAKE_HEADERS });
         const data = response.data;
 
-        // CLEANING THE RESPONSE (The "Toji Structure")
-        const cleanData = {
+        // 3. CLEAN & REPLY
+        res.json({
             status: true,
             service: "Toji_UPI_Gateway",
-            data: {
+            result: {
                 vpa: data.recipientVpa,
                 name: data.recipientBankAccountName || "Unknown",
-                is_valid: data.validVpa,
-                is_merchant: data.isMerchant || false,
-                bank_ref: data.gatewayResponseCode || "N/A"
+                valid: data.validVpa
             }
-        };
-
-        res.json(cleanData);
+        });
 
     } catch (error) {
-        console.error("UPI Error:", error.message);
         res.status(500).json({ status: false, msg: "Upstream Error" });
     }
 });
 
 // ---------------------------------------------------------
-// ROUTE 2: MOBILE LOOKUP
+// ROUTE 2: MOBILE LOOKUP (GET METHOD)
+// Usage: /v1/mobile?num=9999999999
 // ---------------------------------------------------------
-app.post('/v1/mobile', async (req, res) => {
-    const { mobile } = req.body;
+app.get('/v1/mobile', async (req, res) => {
+    // 1. EXTRACT PARAMETER FROM URL
+    const mobile = req.query.num;
 
-    if (!mobile) return res.status(400).json({ status: false, msg: "Missing mobile number" });
+    if (!mobile) {
+        return res.status(400).json({ status: false, msg: "Missing parameter: ?num=10_digit_number" });
+    }
 
     try {
+        // 2. TRANSLATE TO POST
         const response = await axios.post(TARGETS.MOBILE, { mobile }, { headers: FAKE_HEADERS });
-        const raw = response.data;
-
-        // NOTE: Adjust these fields based on the *actual* mobile response structure
-        // I am mapping based on your previous logs.
-        const cleanData = {
+        
+        res.json({
             status: true,
             service: "Toji_Mobile_Gateway",
-            data: {
-                number: mobile,
-                // The mobile API likely returns a list or object. 
-                // We map safely to avoid crashes if data is missing.
-                records: raw.result || raw // Return the raw result if specific mapping fails
-            }
-        };
-
-        res.json(cleanData);
+            result: response.data.result || response.data // Adapt based on actual return
+        });
 
     } catch (error) {
-        console.error("Mobile Error:", error.message);
         res.status(500).json({ status: false, msg: "Upstream Error" });
     }
 });
 
-// ROOT ROUTE (Health Check)
-app.get('/', (req, res) => {
-    res.json({ status: "Online", owner: "Toji Dev", version: "1.0.0" });
-});
-
-// START SERVER
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Toji Gateway running on port ${PORT}`));
+app.listen(PORT, () => console.log(`Toji Gateway v2 running on port ${PORT}`));
